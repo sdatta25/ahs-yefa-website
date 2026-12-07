@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import { motion, useReducedMotion } from "framer-motion"
 import { SITE } from "../data/site"
@@ -6,6 +6,8 @@ import ErrorBoundary from "../components/ErrorBoundary"
 import { COMPETITIONS } from "../data/competitions"
 import { OFFICERS } from "../data/officers"
 import UpcomingList from "../components/views/UpcomingList"
+import { fetchEvents, type EventItem } from "../lib/api"
+import { formatTime12h, todayISO } from "../lib/date"
 import { useSession } from "../lib/useSession"
 
 const OrbitVisual = lazy(() => import("../components/hero/OrbitVisual"))
@@ -28,6 +30,33 @@ const DOES = [
 export default function Home() {
   const { session } = useSession()
   const signedIn = Boolean(session)
+  const [nextEvent, setNextEvent] = useState<EventItem | null>(null)
+  useEffect(() => {
+    fetchEvents()
+      .then((all) => {
+        const today = todayISO()
+        const next = all.filter((e) => e.date >= today).sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time))[0]
+        setNextEvent(next ?? null)
+      })
+      .catch(() => {})
+  }, [])
+  const reminderCards = [3, 2, 1, 0].map((days) => {
+    const when = days === 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${days} days`
+    if (!nextEvent) return { when, sentOn: days === 0 ? "now" : "7:00 AM", detail: "Time and room from the calendar" }
+    const [y, m, d] = nextEvent.date.split("-").map(Number)
+    const eventDay = new Date(y, m - 1, d)
+    const sent = new Date(y, m - 1, d - days)
+    const parts = [
+      days > 1 ? eventDay.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }) : null,
+      nextEvent.time ? formatTime12h(nextEvent.time) : null,
+      nextEvent.location || null,
+    ].filter(Boolean)
+    return {
+      when,
+      sentOn: days === 0 ? "that morning" : sent.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      detail: parts.join(" · "),
+    }
+  })
   const reduceMotion = useReducedMotion()
 
   return (
@@ -148,32 +177,40 @@ export default function Home() {
             </Link>
           </div>
 
-          {/* Example of the four reminders a member gets */}
-          <div aria-hidden="true" className="relative mx-auto w-full max-w-md">
+          {/* The four reminders for the next real event (or a clearly
+              labelled example when nothing is scheduled). */}
+          <div className="relative mx-auto w-full max-w-md">
             <div className="absolute -inset-10 -z-10 rounded-full bg-[radial-gradient(closest-side,rgba(43,79,194,0.18),transparent)]" />
-            <div className="space-y-3">
-              {[
-                ["In 3 days", "Thursday, Dec 4 · 3:35 PM ET · Room 2317", "opacity-60 scale-[0.94]"],
-                ["In 2 days", "Thursday, Dec 4 · 3:35 PM ET · Room 2317", "opacity-75 scale-[0.96]"],
-                ["Tomorrow", "3:35 PM ET · Room 2317", "opacity-90 scale-[0.98]"],
-                ["Today", "3:35 PM ET · Room 2317", "ring-2 ring-yefa-orange"],
-              ].map(([when, detail, look]) => (
+            <p className="mb-3 text-sm font-semibold text-yefa-ink">
+              {nextEvent ? `What you'd get for ${nextEvent.title}` : "Example"}
+            </p>
+            <div aria-hidden="true" className="space-y-3">
+              {reminderCards.map((card, n) => (
                 <div
-                  key={when}
-                  className={`flex items-start gap-3 rounded-2xl border border-yefa-rule bg-white/95 p-4 shadow-[0_16px_32px_-20px_rgba(15,27,61,0.45)] backdrop-blur ${look}`}
+                  key={card.when}
+                  className={`flex items-start gap-3 rounded-2xl border border-yefa-rule bg-white/95 p-4 shadow-[0_16px_32px_-20px_rgba(15,27,61,0.45)] backdrop-blur ${
+                    ["opacity-60 scale-[0.94]", "opacity-75 scale-[0.96]", "opacity-90 scale-[0.98]", "ring-2 ring-yefa-orange"][n]
+                  }`}
                 >
                   <img src="/icon-192.png" alt="" className="h-10 w-10 shrink-0 rounded-xl" />
                   <div className="min-w-0 flex-1">
                     <div className="flex justify-between gap-2 text-xs text-slate-500">
                       <span className="font-semibold text-yefa-navy">YEFA</span>
-                      <span>{when === "Today" ? "now" : "7:00 AM"}</span>
+                      <span>{card.sentOn}</span>
                     </div>
-                    <p className="mt-0.5 truncate text-sm font-semibold text-yefa-navy">{when}: General Meeting</p>
-                    <p className="truncate text-sm text-yefa-ink">{detail}</p>
+                    <p className="mt-0.5 truncate text-sm font-semibold text-yefa-navy">
+                      {card.when}: {nextEvent?.title ?? "YEFA meeting"}
+                    </p>
+                    <p className="truncate text-sm text-yefa-ink">{card.detail}</p>
                   </div>
                 </div>
               ))}
             </div>
+            <p className="mt-4 text-sm text-slate-500">
+              {nextEvent
+                ? "Reminders always use the date, time and room posted on the calendar."
+                : "Nothing is on the calendar right now. Reminders use the real date, time and room once a meeting is posted."}
+            </p>
           </div>
         </div>
       </section>
